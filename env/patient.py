@@ -21,6 +21,11 @@ class Patient():
         else:
             multiplier = random.uniform(7, 12) # for severe fluid overload
         fluid_effect = self.excess_fluid_percent * multiplier # excess fluid after adding fluid noise
+        # -----------------------
+        # ELECTROLYTES (ADD THIS)
+        # -----------------------
+        self.sodium = random.uniform(135, 150)
+        self.potassium = random.uniform(4.5, 7.0)
         noise = random.uniform(-5, 5) # Calculating noise caused by biological pathologies and pathways (Vascular tone of arteries, Activation of Renin-Angiotensin-Aldosterone-System (RAAS) etc. )
         # Base BP (SBP and DBP) according to a healthy pathology
         self.base_sbp = random.randint(110, 130) 
