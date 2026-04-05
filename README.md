@@ -1,255 +1,226 @@
----
-title: Dialyengine Environment Server
-emoji: 🎺
-colorFrom: indigo
-colorTo: purple
-sdk: docker
-pinned: false
-app_port: 8000
-base_path: /web
-tags:
-  - openenv
+# DialyEngine — AI-Powered Dialysis Simulation Environment
+
+Millions of people worldwide develop **Chronic Kidney Disease (CKD)** every year. A significant proportion progress to **End-Stage Renal Disease (ESRD)**, where the kidneys can no longer sustain life. At this stage, patients require **hemodialysis** — a life-saving but complex therapy that must carefully balance fluid removal, blood pressure, and electrolytes.
+
+Dialysis is not just a procedure — it is a **dynamic control problem**.
+
 ---
 
-# Dialyengine Environment
+## 🧠 What is DialyEngine?
 
-A simple test environment that echoes back messages. Perfect for testing the env APIs as well as demonstrating environment usage patterns.
+**DialyEngine** is a physiologically-informed simulation environment for hemodialysis, designed to:
 
-## Quick Start
+* Model real-time patient response to dialysis
+* Simulate fluid removal, blood pressure, and electrolyte dynamics
+* Enable AI agents (LLMs / RL) to learn dialysis decision-making
+* Serve as a benchmark environment for clinical control systems
 
-The simplest way to use the Dialyengine environment is through the `DialyengineEnv` class:
+---
 
-```python
-from dialyengine import DialyengineAction, DialyengineEnv
+## ⚙️ Core Features
 
-try:
-    # Create environment from Docker image
-    dialyengineenv = DialyengineEnv.from_docker_image("dialyengine-env:latest")
+### 🩺 Patient Physiology Simulation
 
-    # Reset
-    result = dialyengineenv.reset()
-    print(f"Reset: {result.observation.echoed_message}")
+* Fluid overload → affects blood pressure
+* Ultrafiltration (UF) → removes fluid but reduces BP
+* Sodium & Potassium → evolve via gradient-based exchange
+* Mean Arterial Pressure (MAP) dynamically computed
 
-    # Send multiple messages
-    messages = ["Hello, World!", "Testing echo", "Final message"]
+---
 
-    for msg in messages:
-        result = dialyengineenv.step(DialyengineAction(message=msg))
-        print(f"Sent: '{msg}'")
-        print(f"  → Echoed: '{result.observation.echoed_message}'")
-        print(f"  → Length: {result.observation.message_length}")
-        print(f"  → Reward: {result.reward}")
+### 💧 Fluid Dynamics
 
-finally:
-    # Always clean up
-    dialyengineenv.close()
+* Tracks **excess body water (ml)**
+* Models realistic fluid removal over time
+* Success condition: **fluid < 300 ml**
+
+---
+
+### ⚡ Electrolyte Modeling
+
+* Sodium and potassium shift based on:
+
+  * Dialysate composition
+  * Blood flow rate (QB)
+  * Clearance dynamics
+
+---
+
+### ❤️ Hemodynamics
+
+* Blood pressure responds to:
+
+  * Fluid status
+  * UF stress (simulated intravascular depletion)
+* MAP used as primary safety indicator
+
+---
+
+### 🎯 Reward System (0.0 → 1.0)
+
+Balanced multi-objective optimization:
+
+* Fluid removal (40%)
+* Sodium normalization (20%)
+* Potassium normalization (20%)
+* Hemodynamic stability (20%)
+
+Penalties for:
+
+* Hypotension
+* Electrolyte imbalance
+* Slow dialysis progression
+* Incomplete sessions
+
+---
+
+## 🧪 Environment API (OpenEnv Compatible)
+
+### Reset
+
+```json
+POST /reset
 ```
 
-That's it! The `DialyengineEnv.from_docker_image()` method handles:
-- Starting the Docker container
-- Waiting for the server to be ready
-- Connecting to the environment
-- Container cleanup when you call `close()`
+Returns:
 
-## Building the Docker Image
+```json
+{
+  "sbp": 120,
+  "dbp": 80,
+  "map": 93,
+  "excess_fluid": 3000,
+  "sodium": 140,
+  "potassium": 5.5,
+  "time": 0
+}
+```
 
-Before using the environment, you need to build the Docker image:
+---
+
+### Step
+
+```json
+POST /step
+```
+
+Input:
+
+```json
+{
+  "uf_rate": 500,
+  "qb": 300,
+  "dialysate_na": 140,
+  "dialysate_k": 2
+}
+```
+
+Output:
+
+```json
+{
+  "observation": {...},
+  "reward": 0.65,
+  "done": false,
+  "info": {}
+}
+```
+
+---
+
+## 🔄 Control Variables
+
+| Parameter       | Range        | Effect                        |
+| --------------- | ------------ | ----------------------------- |
+| UF Rate         | 0–1000 ml/hr | Fluid removal, ↓ BP           |
+| QB (Blood Flow) | 150–400      | Electrolyte clearance         |
+| Dialysate Na    | 130–155      | Sodium correction, BP support |
+| Dialysate K     | 1–5          | Potassium correction          |
+
+---
+
+## 🧠 Clinical Objective
+
+The agent must learn to:
+
+1. Prevent life-threatening conditions
+2. Maintain stable MAP (≥ 65)
+3. Correct potassium abnormalities
+4. Normalize sodium
+5. Remove fluid efficiently before time runs out
+
+---
+
+## 🐳 Running with Docker
+
+### Build
 
 ```bash
-# From project root
-docker build -t dialyengine-env:latest -f server/Dockerfile .
+docker build -t dialyengine_env -f server/Dockerfile .
 ```
 
-## Deploying to Hugging Face Spaces
-
-You can easily deploy your OpenEnv environment to Hugging Face Spaces using the `openenv push` command:
+### Run
 
 ```bash
-# From the environment directory (where openenv.yaml is located)
-openenv push
-
-# Or specify options
-openenv push --namespace my-org --private
+docker run -p 8000:8000 dialyengine_env
 ```
 
-The `openenv push` command will:
-1. Validate that the directory is an OpenEnv environment (checks for `openenv.yaml`)
-2. Prepare a custom build for Hugging Face Docker space (enables web interface)
-3. Upload to Hugging Face (ensuring you're logged in)
+Open:
 
-### Prerequisites
-
-- Authenticate with Hugging Face: The command will prompt for login if not already authenticated
-
-### Options
-
-- `--directory`, `-d`: Directory containing the OpenEnv environment (defaults to current directory)
-- `--repo-id`, `-r`: Repository ID in format 'username/repo-name' (defaults to 'username/env-name' from openenv.yaml)
-- `--base-image`, `-b`: Base Docker image to use (overrides Dockerfile FROM)
-- `--private`: Deploy the space as private (default: public)
-
-### Examples
-
-```bash
-# Push to your personal namespace (defaults to username/env-name from openenv.yaml)
-openenv push
-
-# Push to a specific repository
-openenv push --repo-id my-org/my-env
-
-# Push with a custom base image
-openenv push --base-image ghcr.io/meta-pytorch/openenv-base:latest
-
-# Push as a private space
-openenv push --private
-
-# Combine options
-openenv push --repo-id my-org/my-env --base-image custom-base:latest --private
+```
+http://localhost:8000/docs
 ```
 
-After deployment, your space will be available at:
-`https://huggingface.co/spaces/<repo-id>`
+---
 
-The deployed space includes:
-- **Web Interface** at `/web` - Interactive UI for exploring the environment
-- **API Documentation** at `/docs` - Full OpenAPI/Swagger interface
-- **Health Check** at `/health` - Container health monitoring
-- **WebSocket** at `/ws` - Persistent session endpoint for low-latency interactions
-
-## Environment Details
-
-### Action
-**DialyengineAction**: Contains a single field
-- `message` (str) - The message to echo back
-
-### Observation
-**DialyengineObservation**: Contains the echo response and metadata
-- `echoed_message` (str) - The message echoed back
-- `message_length` (int) - Length of the message
-- `reward` (float) - Reward based on message length (length × 0.1)
-- `done` (bool) - Always False for echo environment
-- `metadata` (dict) - Additional info like step count
-
-### Reward
-The reward is calculated as: `message_length × 0.1`
-- "Hi" → reward: 0.2
-- "Hello, World!" → reward: 1.3
-- Empty message → reward: 0.0
-
-## Advanced Usage
-
-### Connecting to an Existing Server
-
-If you already have a Dialyengine environment server running, you can connect directly:
-
-```python
-from dialyengine import DialyengineEnv
-
-# Connect to existing server
-dialyengineenv = DialyengineEnv(base_url="<ENV_HTTP_URL_HERE>")
-
-# Use as normal
-result = dialyengineenv.reset()
-result = dialyengineenv.step(DialyengineAction(message="Hello!"))
-```
-
-Note: When connecting to an existing server, `dialyengineenv.close()` will NOT stop the server.
-
-### Using the Context Manager
-
-The client supports context manager usage for automatic connection management:
-
-```python
-from dialyengine import DialyengineAction, DialyengineEnv
-
-# Connect with context manager (auto-connects and closes)
-with DialyengineEnv(base_url="http://localhost:8000") as env:
-    result = env.reset()
-    print(f"Reset: {result.observation.echoed_message}")
-    # Multiple steps with low latency
-    for msg in ["Hello", "World", "!"]:
-        result = env.step(DialyengineAction(message=msg))
-        print(f"Echoed: {result.observation.echoed_message}")
-```
-
-The client uses WebSocket connections for:
-- **Lower latency**: No HTTP connection overhead per request
-- **Persistent session**: Server maintains your environment state
-- **Efficient for episodes**: Better for many sequential steps
-
-### Concurrent WebSocket Sessions
-
-The server supports multiple concurrent WebSocket connections. To enable this,
-modify `server/app.py` to use factory mode:
-
-```python
-# In server/app.py - use factory mode for concurrent sessions
-app = create_app(
-    DialyengineEnvironment,  # Pass class, not instance
-    DialyengineAction,
-    DialyengineObservation,
-    max_concurrent_envs=4,  # Allow 4 concurrent sessions
-)
-```
-
-Then multiple clients can connect simultaneously:
-
-```python
-from dialyengine import DialyengineAction, DialyengineEnv
-from concurrent.futures import ThreadPoolExecutor
-
-def run_episode(client_id: int):
-    with DialyengineEnv(base_url="http://localhost:8000") as env:
-        result = env.reset()
-        for i in range(10):
-            result = env.step(DialyengineAction(message=f"Client {client_id}, step {i}"))
-        return client_id, result.observation.message_length
-
-# Run 4 episodes concurrently
-with ThreadPoolExecutor(max_workers=4) as executor:
-    results = list(executor.map(run_episode, range(4)))
-```
-
-## Development & Testing
-
-### Direct Environment Testing
-
-Test the environment logic directly without starting the HTTP server:
-
-```bash
-# From the server directory
-python3 server/dialyengine_environment.py
-```
-
-This verifies that:
-- Environment resets correctly
-- Step executes actions properly
-- State tracking works
-- Rewards are calculated correctly
-
-### Running Locally
-
-Run the server locally for development:
-
-```bash
-uvicorn server.app:app --reload
-```
-
-## Project Structure
+## 📁 Project Structure
 
 ```
 dialyengine/
-├── .dockerignore         # Docker build exclusions
-├── __init__.py            # Module exports
-├── README.md              # This file
-├── openenv.yaml           # OpenEnv manifest
-├── pyproject.toml         # Project metadata and dependencies
-├── uv.lock                # Locked dependencies (generated)
-├── client.py              # DialyengineEnv client
-├── models.py              # Action and Observation models
-└── server/
-    ├── __init__.py        # Server module exports
-    ├── dialyengine_environment.py  # Core environment logic
-    ├── app.py             # FastAPI application (HTTP + WebSocket endpoints)
-    └── Dockerfile         # Container image definition
+├── env/
+│   ├── dialysis_env.py
+│   ├── patient.py
+│   ├── models.py
+│
+├── server/
+│   ├── dialyengine_environment.py
+│   ├── Dockerfile
 ```
+
+---
+
+## 🚀 Use Cases
+
+* Reinforcement Learning for medical control systems
+* LLM-based clinical decision simulation
+* Educational tool for dialysis physiology
+* Benchmarking adaptive control algorithms
+
+---
+
+## ⚠️ Disclaimer
+
+This is a **simulation environment**, not a medical device.
+It is intended for research, experimentation, and educational purposes only.
+
+---
+
+## 🔥 Future Work
+
+* Multi-session dialysis modeling
+* Intracellular potassium shifts & rebound
+* Personalized patient profiles
+* ICU-level instability simulation
+* Real-time visualization dashboard
+
+---
+
+## 👨‍💻 Author
+
+Built by a student exploring the intersection of:
+
+* Medicine 🩺
+* Systems engineering ⚙️
+* Artificial intelligence 🤖
+
+---
